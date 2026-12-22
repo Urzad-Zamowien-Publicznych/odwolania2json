@@ -1,0 +1,171 @@
+name: dowod_przekazania
+description: >-
+  Dowód wysłania kopii odwołania zamawiającemu, np. wydruk wysłanego e-maila,
+  wiadomość z platformy e-Zamówienia, urzędowe poświadczenie ePUAP lub potwierdzenie
+  nadania. Dokument łączy konkretne przekazanie z kopią odwołania, np. przez
+  treść wiadomości albo nazwę załącznika. Samo odwołanie, potwierdzenie wpłaty
+  wpisu, raport z platformy lub korespondencja jedynie omawiająca odwołanie
+  nie stanowią dowodu przekazania.
+classify:
+  keywords:
+    # Sygnał kanału musi wystąpić razem ze śladem przekazania lub załączonym odwołaniem.
+    '(?s)\A(?=.*^[ \t]*(?:Od|From)[ \t]*:?[ \t]+[^\n]*@)(?=.*^[ \t]*(?:Do|To)[ \t]*:?[ \t]+[^\n]*@)(?=.*(?:\b(?:przesyłam|przekazuję|przesyłamy|przekazujemy)\b[^.\n]{0,100}\bodwołani|\b(?:załączniki|attachments)\b[\s\S]{0,500}\bodwołani[^\n;]*\.pdf|\bw załącz(?:eniu|niku)\b[\s\S]{0,100}\bodwołani))': 12
+    '(?s)\A(?=.*\b(?:wygenerowano na platformie e[- ]?zamówienia|e[- ]?zamówienia)\b)(?=.*\bdata wysłania\b)(?=.*\b(?:odbiorcy|adresat)\b)(?=.*(?:kopi[ęe] odwołania|odwołanie[^\n]*\.pdf))': 12
+    '(?s)\A(?=.*\b(?:urzędowe poświadczenie (?:przedłożenia|odbioru)|potwierdzenie (?:nadania|doręczenia))\b)(?=.*\b(?:kopi[ęei] odwołania|odwołanie[^\n]*\.pdf)\b)': 10
+    '(?s)\A(?=.*^[ \t]*(?:Od|From|Nadawca)[ \t]*:?)(?=.*^[ \t]*(?:Do|To|Adresat|Odbiorca)[ \t]*:?)(?=.*\bart\.[ \t]*514\b)(?=.*\bkopi[ęe] odwołania\b)': 4
+    '^[ \t]*(?:Do|To|Adresat|Odbiorca)[ \t]*:?[ \t]+(?:Prezes(?:a|owi)?[ \t]+)?Krajow(?:a|ej)[ \t]+Izb(?:a|y)[ \t]+Odwoławcz(?:a|ej)[ \t]*$': -10
+pages: 4
+instructions: |
+  - Odczytuj dane z potwierdzenia lub wiadomości przekazującej kopię. Nagłówki
+    cytowanych wiadomości oraz treść przekazywanego odwołania są osobnymi źródłami.
+  - Data przesłania pochodzi z nagłówka wiadomości lub poświadczenia. Jeśli widnieje
+    tylko data względna i brak jednoznacznej daty wydruku, zwróć null.
+  - Sposób przesłania wynika z dokumentu. Wydruk wysłanego e-maila to email,
+    a wiadomość wygenerowana przez platformę e-Zamówienia to portal.
+  - Zwróć osobny rekord każdego faktycznego adresata. Adres e-mail odczytaj
+    z pola odbiorcy, pomijając adresy ze stopki, treści i cytowanej korespondencji.
+  - Koperta opisuje nadawcę w nagłówku, a Nadawca stronę w imieniu której wysłano kopię,
+    jeśli jest wyraźnie wskazana. Nie dopisuj brakujących danych.
+  - W załącznikach zwracaj widoczne nazwy plików. Prawo zawiera wyłącznie przepisy
+    przywołane w wiadomości lub potwierdzeniu.
+fields:
+  Koperta:
+    type: object
+    nullable: true
+    properties:
+      kancelaria: {type: string, description: Jawnie podana nazwa kancelarii nadawcy.}
+      email_nadawcy: {type: string, description: Adres e-mail z nagłówka Od lub From.}
+  Wiadomosc:
+    type: object
+    properties:
+      data_przeslania: {type: date, description: Data faktycznego wysłania z nagłówka lub potwierdzenia.}
+      sposob_przeslania: {type: enum, values: [email, epuap, portal, poczta, kurier], description: Kanał wysłania kopii.}
+      prosba_o_potwierdzenie:
+        type: enum
+        values:
+          - {value: true, label: Nadawca prosi o potwierdzenie odbioru}
+          - {value: false, label: Brak prośby o potwierdzenie odbioru}
+      tytul: {type: string, description: Temat wiadomości lub tytuł poświadczenia.}
+  Nadawca:
+    type: object
+    nullable: true
+    properties: &podmiot
+      nazwa: {type: string, description: Nazwa podmiotu.}
+      email: {type: string, description: Adres e-mail tego podmiotu w nagłówku wiadomości.}
+      nip: {type: string, normalize: [nip], pattern: '\d{10}'}
+      regon: {type: string, normalize: [regon], pattern: '\d{9}|\d{14}'}
+      krs: {type: string, normalize: [krs], pattern: '\d{10}'}
+  Adresat:
+    type: array
+    items: {type: object, properties: *podmiot}
+  ZamowieniePubliczne:
+    type: object
+    nullable: true
+    properties:
+      numer_postepowania: {type: string, description: Numer referencyjny lub identyfikator postępowania.}
+      tytul: {type: string, description: Nazwa zamówienia z wiadomości lub poświadczenia.}
+      numer_bzp: {type: string, normalize: [bzp]}
+      numer_ted: {type: string, normalize: [ted]}
+  Zalaczniki:
+    type: array
+    items:
+      type: object
+      properties:
+        nazwa_pliku: {type: string, description: Nazwa pliku z wykazu załączników.}
+        typ: {type: string, description: Rodzaj dokumentu, jeżeli wynika z nazwy lub opisu.}
+        krs: {type: string, normalize: [krs], pattern: '\d{10}'}
+  Prawo:
+    type: array
+    items:
+      type: object
+      properties:
+        akt_prawa:
+          type: object
+          properties:
+            nazwa_aktu: {type: string}
+            przepisy:
+              type: array
+              items:
+                type: object
+                properties:
+                  art: {type: string}
+                  ust: {type: string}
+                  litera: {type: string}
+
+deterministic:
+  pages: 4
+  defs:
+    date: '(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}[ \t]+[a-ząćęłńóśźż]+[ \t]+\d{4})'
+    email: '[\w.%+\-]+[ \t]*@[ \t]*[\w\-]+(?:\.[\w\-]+)+'
+    sender: '^[ \t]*(?:Od|From)[ \t]*:?[ \t]+'
+    recipient: '^[ \t]*(?:Do|To)[ \t]*:?[ \t]+'
+    portal: '(?i:\bplatform(?:a|ie|y) e[- ]?zamówienia\b)'
+  scopes:
+    header: {max_chars: 1800, to: '^[ \t]*(?:Treść wiadomości|Szanowni Państwo|Dzień dobry)\b'}
+    sender_header: {within: header, from: '{sender}', to: '\n'}
+    recipient_header: {within: header, from: '{recipient}', to: '\n'}
+    portal_sender: {from: '^[ \t]*Nadawca wiadomości[ \t]*:', to: '^[ \t]*Odbiorcy wiadomości'}
+    portal_recipients: {from: '^[ \t]*Odbiorcy wiadomości[ \t]*:', to: '^[ \t]*(?:Treść wiadomości|Załączniki)'}
+    recipients: {first_of: [portal_recipients, recipient_header]}
+    attachments:
+      from: '(?:^[ \t]*(?:Załączniki|Attachments)[ \t]*:|^[^\n]*\bLiczba załączników:[^\n]*\n|^[^\n]*Pobierz wszystkie jako ZIP[^\n]*\n)'
+      to: '^[ \t]*(?:Szanowni Państwo|Dzień dobry|Treść wiadomości|W imieniu|Pozdrawiam|Z poważaniem)\b|\n[ \t]*\n'
+      max_chars: 3000
+  fields:
+    Koperta:
+      kancelaria:
+        - {scope: sender_header, regex: '(\bKancelaria[^<\n]{2,100})(?=[ \t]*<|$)'}
+      email_nadawcy:
+        - {scope: sender_header, regex: '{email}', sub: [['[ \t]+', '']]}
+    Wiadomosc:
+      data_przeslania:
+        - {scope: header, regex: '^[^\n]*(?:Wysłano|Data wysłania|Sent|Date|Data)[ \t]*:?[ \t]*(?:[^\n\d]{0,25})({date})'}
+        - {scope: header, regex: '^[ \t]*(?:\d+(?=[0-3]\d\.))?({date})[^\n]*Roundcube Webmail'}
+      sposob_przeslania:
+        - map:
+            - ['(?is)\A(?=.*{portal})(?=.*\bdata wysłania\b)(?=.*\bodbiorcy wiadomości\b)', portal]
+        - scope: header
+          map:
+            - ['(?i)\be[- ]?PUAP\b|\burzędowe poświadczenie przedłożenia\b', epuap]
+            - ['{sender}[^\n]*{email}(?:[^\n]*\n){1,6}{recipient}[^\n]*{email}', email]
+            - ['\bprzesyłka kurierska\b|\bkurier\b', kurier]
+            - ['\blist polecony\b|\bPoczta Polska\b', poczta]
+      prosba_o_potwierdzenie:
+        - {present: '\bpros(?:zę|imy)\s+o\s+(?:\w+\s+){0,3}potwierdzenie\b|\bwnoszę o\s+(?:\w+\s+){0,3}potwierdzenie\b', then: true, else: false}
+      tytul:
+        - {scope: header, regex: ['^[ \t]*(?:Temat|Subject)[ \t]*:[ \t]*([^\n]+)', '^[ \t]*Outlook[ \t]*\n([^\n]+)', 'Roundcube Webmail[ \t]*::[ \t]*([^\n]+)', '^[ \t]*(Urzędowe Poświadczenie (?:Przedłożenia|Odbioru))\b']}
+    Nadawca:
+      nazwa:
+        - {scope: portal_sender, first_line: true}
+        - {regex: '\bw imieniu[ \t]+([^,\n]+?)(?=,|[ \t]+w załącz|\n)'}
+        - {scope: sender_header, regex: '^([^<\n]+?)[ \t]*<{email}>'}
+      email:
+        - {scope: sender_header, regex: '{email}', sub: [['[ \t]+', '']]}
+      nip:
+        - {scope: portal_sender, regex: '\bNIP[ \t]*:[ \t]*(\d{10})'}
+      regon:
+        - {scope: portal_sender, regex: '\bREGON[ \t]*:[ \t]*(\d{14}|\d{9})\b'}
+      krs:
+        - {scope: portal_sender, regex: '\bKRS[ \t]*:[ \t]*(\d{10})'}
+    Adresat:
+      scope: recipients
+      findall:
+        - '^[ \t]*Nazwa[ \t]*:[ \t]*\n?[ \t]*(?P<nazwa>[^\n]+)(?:\n[ \t]*(?:PL-)?NIP:[ \t]*(?P<nip>\d{10}))?(?:\n[ \t]*(?:PL-)?REGON:[ \t]*(?P<regon>\d{14}|\d{9})\b)?(?:\n[ \t]*(?:PL-)?KRS:[ \t]*(?P<krs>\d{10}))?'
+        - '(?:^|[;,])[ \t]*["'']?(?:(?:(?P<nazwa>[^@<;,"''\n]+?)|{email})?[ \t]*<[ \t]*)?(?P<email>{email})[ \t]*[>"'']{0,2}[ \t]*(?=[;,]|$)'
+      item:
+        email:
+          - {from_field: email, regex: '{email}', sub: [['[ \t]+', '']]}
+        nazwa:
+          - {from_field: nazwa, regex: '^(?![ \t]*$).+'}
+    ZamowieniePubliczne:
+      numer_postepowania:
+        - {regex: '(?:Numer referencyjny|Identyfikator postępowania|(?:Nr|Numer|Znak) (?:sprawy|postępowania)|\bZnak|\bTemat:[ \t]*Nr)[ \t]*:?[ \t]*([A-Z0-9][A-Z0-9./_-]*[-./_][A-Z0-9./_-]+)', strip: '.'}
+      tytul:
+        - {regex: ['^[ \t]*(?:Nazwa zamówienia|Nazwa postępowania|Przedmiot zamówienia)[ \t]*:[ \t]*([^\n]+)', '\bpn\.[ \t]*:?[ \t]*[„"]([^”"\n]+)']}
+      numer_bzp:
+        - {regex: '\b\d{4}/BZP[ \t]*\d{7,8}(?:/\d{2})?\b'}
+      numer_ted:
+        - {regex: '(?:\bNr TED|\bNumer TED)[ \t]*:[ \t]*(\d{6}-\d{4}|\d{4}/S[ \t]*\d{3}-\d{6})\b'}
+    Zalaczniki:
+      scope: attachments
+      findall: '(?:^|[;\n]|\) +)[ \t]*(?:Załącznik nr \d+[ \t]+)?(?P<nazwa_pliku>[^;\n()]+?\.(?:pdf|zip|docx?|png|jpe?g|xml|asice|xades))(?=[ \t]*(?:[;(]|$))'
